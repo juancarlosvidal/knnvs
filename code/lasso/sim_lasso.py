@@ -110,22 +110,22 @@ def sim_scenario(x, scenario):
         g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:3]), 1, x)
     elif scenario == 6:
         f0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:2]), 1, x)
-        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[2:4]), 1, x)
+        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[3:5]), 1, x)
     elif scenario == 7:
         f0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:3]), 1, x)
         g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[1:4]), 1, x)
     elif scenario == 8:
-        f0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:8]), 1, x)
+        f0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:7]), 1, x)
         g0 = np.apply_along_axis(lambda z: 1, 1, x)
     elif scenario == 9:
         f0 = np.apply_along_axis(lambda z: 0, 1, x)
-        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:8]), 1, x)
+        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:7]), 1, x)
     elif scenario == 10:
         f0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:5]), 1, x)
-        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[6:8]), 1, x)
+        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[7:9]), 1, x)
     elif scenario == 11:
-        f0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:4]), 1, x)
-        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[5:10]), 1, x)
+        f0 = np.apply_along_axis(lambda z: 5 * np.sum(z[0:3]), 1, x)
+        g0 = np.apply_along_axis(lambda z: 5 * np.sum(z[5:9]), 1, x)
     elif scenario == 12:
         f0 = np.apply_along_axis(lambda z: np.exp(3 * z[0] * z[1]), 1, x)
         g0 = np.apply_along_axis(lambda z: z[2] + z[3], 1, x)
@@ -162,7 +162,7 @@ def sim_config(scenario):
     n0, p0 = [5000, 10000, 20000, 50000, 100000], [3, 10, 20, 25]
     # n0, p0 = [20000], [3, 10, 20, 25]  # Alternative for quick testing
     if 4 <= scenario < 8:
-        p0 = [5, 10, 20, 25]
+        p0 = [5, 10, 20, 50]
     elif 8 <= scenario < 13:
         p0 = [10, 25, 50, 100]
     return n0, p0
@@ -223,12 +223,12 @@ def sim_gt(scenario):
         3:  f0={1,2},           g0={0}          - Both mean and variance variables
         4:  f0={0,1,2},         g0={}           - Only mean variables (3 vars)
         5:  f0={},              g0={0,1,2}      - Only variance variables (3 vars)
-        6:  f0={0,1},           g0={2,3}        - Disjoint sets
+        6:  f0={0,1},           g0={3,4}        - Disjoint sets
         7:  f0={0,1,2},         g0={1,2,3}      - Overlapping sets
-        8:  f0={0,1,2,3,4,5,6,7}, g0={}        - High-dim mean only
-        9:  f0={},              g0={0,1,2,3,4,5,6,7} - High-dim variance only
-        10: f0={0,1,2,3,4},     g0={6,7}        - High-dim disjoint
-        11: f0={0,1,2,3},       g0={5,6,7,8,9} - High-dim disjoint
+        8:  f0={0,...,6},       g0={}           - High-dim mean only
+        9:  f0={},              g0={0,...,6}    - High-dim variance only
+        10: f0={0,1,2,3,4},     g0={7,8}        - High-dim disjoint
+        11: f0={0,1,2},         g0={5,6,7,8}    - High-dim disjoint
         12: f0={0,1},           g0={2,3}        - Nonlinear mean (exp), disjoint variance
 
     Examples:
@@ -255,22 +255,22 @@ def sim_gt(scenario):
         g0 = {0, 1, 2}
     elif scenario == 6:
         f0 = {0, 1}
-        g0 = {2, 3}
+        g0 = {3, 4}
     elif scenario == 7:
         f0 = {0, 1, 2}
         g0 = {1, 2, 3}
     elif scenario == 8:
-        f0 = {0, 1, 2, 3, 4, 5, 6, 7}
+        f0 = {0, 1, 2, 3, 4, 5, 6}
         g0 = set()
     elif scenario == 9:
         f0 = set()
-        g0 = {0, 1, 2, 3, 4, 5, 6, 7}
+        g0 = {0, 1, 2, 3, 4, 5, 6}
     elif scenario == 10:
         f0 = {0, 1, 2, 3, 4}
-        g0 = {6, 7}
+        g0 = {7, 8}
     elif scenario == 11:
-        f0 = {0, 1, 2, 3}
-        g0 = {5, 6, 7, 8, 9}
+        f0 = {0, 1, 2}
+        g0 = {5, 6, 7, 8}
     elif scenario == 12:
         f0 = {0, 1}
         g0 = {2, 3}
@@ -278,6 +278,27 @@ def sim_gt(scenario):
         f0 = set()
         g0 = set()
     return f0, g0
+
+
+def tested_selection(pvalues, alpha, p_total):
+    """The variables the selection test itself rejects, with no fallback.
+
+    `select_features` in knnvs replaces an empty selection with *all* the
+    features, so that the downstream k-NN always has something to fit on. That
+    is the right thing for the estimator and the wrong thing for measuring the
+    test: in a scenario whose true support is empty, the correct outcome is to
+    reject nothing, and the fallback turns that success into a selection of
+    every variable -- accuracy 0 and FPR 1 instead of accuracy 1 and FPR 0.
+
+    The p-values that `initialize_knn` returns are the raw output of the
+    t-tests, untouched by the fallback, so the decision the test actually made
+    is recoverable from them. The rule reproduced here is the one in
+    `select_features`: reject feature j iff p_j < alpha / p_total (Bonferroni).
+
+    Using this for the reported accuracy changes no estimate: the k-NN models
+    are still fitted on the selection that `select_features` returned.
+    """
+    return set(np.flatnonzero(np.asarray(pvalues) < alpha / p_total).tolist())
 
 
 def assess(ground_truth, selected_vars):
@@ -355,7 +376,7 @@ if __name__ == '__main__':
     The simulation loops over:
     - Different sample sizes (n)
     - Different dimensionalities (p)
-    - Monte Carlo repetitions (50 by default)
+    - Monte Carlo repetitions (300)
 
     Metrics reported:
     - ACC_FA_KNN: Accuracy of K-NN method for mean variables
@@ -402,8 +423,27 @@ if __name__ == '__main__':
     # Open CSV file to save results (resumable: skips combos/sims already
     # written by a previous run that got interrupted, e.g. a SLURM timeout)
     _out_path = os.path.join(_output_dir, 'lasso_scenario_{}_{}.csv'.format(_scenario, _alpha))
+    # The raw t-test p-values and the selected k are stored alongside the
+    # summary metrics, in the same format the main simulation scripts use, so
+    # that make_selection_table.py can read them.
+    #
+    # The reason is that assess() fixes one definition of each metric --
+    # accuracy is recall, |sel & truth| / |truth|, and "FPR" is actually the
+    # false discovery proportion, |sel - truth| / |sel|, which degenerates to a
+    # 0/1 indicator when the true support is empty. Those are defensible
+    # choices but they are not the only ones, and without the p-values a
+    # different definition cannot be computed without repeating the whole run.
+    # Storing them costs a few MB and makes every selection metric
+    # recoverable offline. SEL_LAS does the same for the Lasso: without it only
+    # the k-NN metrics could be recomputed under a new definition, and the
+    # table would end up comparing two columns measured differently.
+    #
+    # Note the p-value arrays are written as numpy reprs and contain embedded
+    # newlines, exactly as in sim/*/data/*.csv. Count rows with the csv module,
+    # never with wc -l.
     _header = ['SCENARIO', 'N_SIMS', 'ALPHA', 'N', 'P', 'ACC_FA_KNN', 'FPR_FA_KNN', 'ACC_FA_LAS', 'FPR_FA_LAS',
-               'ACC_FV_KNN', 'FPR_FV_KNN', 'ACC_FV_LAS', 'FPR_FV_LAS']
+               'ACC_FV_KNN', 'FPR_FV_KNN', 'ACC_FV_LAS', 'FPR_FV_LAS',
+               'PVA', 'PVV', 'KA', 'KV', 'SEL_LAS']
     _mode, _combos_done, _i_done, _n_done = resume_csv(_out_path, _header, _n_sims)
 
     with open(_out_path, _mode, newline='') as file:
@@ -441,23 +481,42 @@ if __name__ == '__main__':
                     # METHOD 2: Standard LASSO regression
                     # Sparsity parameter lambda selected by 5-fold cross-validation
                     # (consistent with the "selected via cross-validation" statement in the paper).
+                    # float64, not the float32 that sim_data returns for FAISS.
+                    # LassoCV precomputes the Gram matrix and then validates one
+                    # element of it against a recomputation. With fit_intercept
+                    # the columns are centred, so that element is a dot product
+                    # of two zero-mean vectors: small relative to the terms being
+                    # summed, which makes the float32 rounding error blow up in
+                    # relative terms (3.7e-7 to 6e-5 measured on this design).
+                    # scikit-learn 1.0.2 checks it with a fixed rtol=1e-7 and
+                    # raises; later versions relax rtol to 1e-4 for float32, so
+                    # the failure depends on the installed version. In float64
+                    # the same error is 1e-16 to 5e-14 and the check passes
+                    # everywhere. The Lasso solution is unchanged; only the
+                    # arithmetic precision of the fit differs.
                     clf = LassoCV(cv=5, n_jobs=-1, max_iter=5000, random_state=1)
-                    clf.fit(_x, _y)
+                    clf.fit(_x.astype(np.float64), _y.astype(np.float64))
                     # Non-zero coefficients (with numerical tolerance); includes negative ones.
                     indices = np.where(np.abs(clf.coef_) > 1e-8)
                     fa_las = indices[0]  # Selected variables for mean
 
+                    # The k-NN selection is scored on what the test decided,
+                    # not on what select_features handed to the estimator; see
+                    # tested_selection() for why the two differ.
+                    sel_a = tested_selection(pva, _alpha, _p)
+                    sel_v = tested_selection(pvv, _alpha, _p)
+
                     # EVALUATION: Calculate Accuracy and FPR for mean variables
-                    acc_fa_knn, fpr_fa_knn = assess(ga, set(fa_knn))  # K-NN method
+                    acc_fa_knn, fpr_fa_knn = assess(ga, sel_a)  # K-NN method
                     acc_fa_las, fpr_fa_las = assess(ga, set(fa_las))  # LASSO method
 
                     # EVALUATION: Calculate Accuracy and FPR for variance variables
-                    acc_fv_knn, fpr_fv_knn = assess(gv, set(fv_knn))  # K-NN method
+                    acc_fv_knn, fpr_fv_knn = assess(gv, sel_v)  # K-NN method
                     acc_fv_las, fpr_fv_las = assess(gv, set(fa_las))  # LASSO (using mean selection)
 
                     # Debug output showing ground truth vs selected variables
-                    print('GA {} - FA KNN {} - FA LAS {}'.format(ga, fa_knn, fa_las))
-                    print('GV {} - FV KNN {} - FV LAS {}'.format(gv, fv_knn, fa_las))
+                    print('GA {} - FA KNN {} - FA LAS {}'.format(ga, sorted(sel_a), fa_las))
+                    print('GV {} - FV KNN {} - FV LAS {}'.format(gv, sorted(sel_v), fa_las))
 
                     # Log results to console
                     logging.info("{:.0f},{:.0f},{:.2f},{:.0f},{:.0f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},"
@@ -470,6 +529,8 @@ if __name__ == '__main__':
                                      f"{acc_fa_knn:.2f}", f"{fpr_fa_knn:.2f}",
                                      f"{acc_fa_las:.2f}", f"{fpr_fa_las:.2f}",
                                      f"{acc_fv_knn:.2f}", f"{fpr_fv_knn:.2f}",
-                                     f"{acc_fv_las:.2f}", f"{fpr_fv_las:.2f}"])
+                                     f"{acc_fv_las:.2f}", f"{fpr_fv_las:.2f}",
+                                     pva, pvv, ka, kv,
+                                     " ".join(str(int(j)) for j in fa_las)])
 
                     file.flush()  # Ensure data is written to disk after each iteration
