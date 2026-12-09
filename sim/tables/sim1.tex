@@ -1,0 +1,22 @@
+\begin{table*}[!t]
+	\caption{Performance evaluations in Scenario~1 (low regime) of the estimators $\overline{x}$ and $\hat{v}$ for the different VS-$k$-NN settings described in the text, with and without feature selection. We report the mean squared error, averaging over 300 Monte Carlo simulations.}
+	\label{tab:sim1}
+	\centering
+	\begin{tabular}{c|c|cc|cc|cc|cc}
+		\multicolumn{2}{c}{$\;$} & \multicolumn{2}{c}{$p=3$} & \multicolumn{2}{c}{$p=10$} & \multicolumn{2}{c}{$p=20$} & \multicolumn{2}{c}{$p=25$}  \\
+		& $N$ & $\overline{x}$ & $\hat{v}$ & $\overline{x}$ & $\hat{v}$ & $\overline{x}$ & $\hat{v}$ & $\overline{x}$ & $\hat{v}$ \\
+		\hline
+		\parbox[t]{2mm}{\multirow{5}{*}{\rotatebox[origin=c]{90}{FS}}} & 5\,000 & 0.0440 & 0.0081 & 0.0435 & 0.0075 & 0.0435 & 0.0077 & 0.0443 & 0.0082 \\
+        & 10\,000 & 0.0271 & 0.0037 & 0.0275 & 0.0044 & 0.0267 & 0.0037 & 0.0268 & 0.0036 \\
+        & 20\,000 & 0.0176 & 0.0019 & 0.0180 & 0.0019 & 0.0179 & 0.0019 & 0.0179 & 0.0017 \\
+        & 50\,000 & 0.0095 & 0.0007 & 0.0095 & 0.0006 & 0.0095 & 0.0007 & 0.0096 & 0.0006 \\
+        & 100\,000 & 0.0066 & 0.0003 & 0.0066 & 0.0003 & 0.0065 & 0.0003 & 0.0066 & 0.0003 \\
+		\hline
+		\parbox[t]{2mm}{\multirow{5}{*}{\rotatebox[origin=c]{90}{No FS}}} & 5\,000 & 0.0931 & 0.0148 & 0.6496 & 0.3745 & 1.3048 & 1.4104 & 1.5252 & 1.9600 \\
+        & 10\,000 & 0.0598 & 0.0063 & 0.5181 & 0.2325 & 1.1182 & 1.0064 & 1.3425 & 1.4519 \\
+        & 20\,000 & 0.0419 & 0.0032 & 0.4113 & 0.1437 & 0.9753 & 0.7585 & 1.1888 & 1.1175 \\
+        & 50\,000 & 0.0244 & 0.0011 & 0.3097 & 0.0815 & 0.8126 & 0.5175 & 1.0247 & 0.8076 \\
+        & 100\,000 & 0.0173 & 0.0006 & 0.2663 & 0.0618 & 0.7469 & 0.4361 & 0.9489 & 0.6902 \\
+		\hline
+	\end{tabular}
+\end{table*}
