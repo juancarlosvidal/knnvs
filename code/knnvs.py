@@ -80,6 +80,20 @@ DEFAULT_K = 10
 # satisfy.
 FOLD_FRACTIONS = (0.15, 0.25, 0.35, 0.25)
 
+# Absolute floor on the size of D1. The fractions above are the asymptotic
+# target, but 15% of n is too thin at the small end: select_features splits
+# D1 again 67/33, so at n=5000 the paired t-test is evaluated on about 250
+# points, and mean selection collapses (exact recovery of a 7-variable
+# support at p=25 falls from 0.90 to 0.18). That failure does not stay in
+# the mean: the variance model is fitted on the squared residuals of the
+# mean fit, so the mean's bias^2 leaks into them and the variance error
+# follows (MSEV x9.9 at n=5000, p=25). The floor binds only for n < 8333,
+# where it restores the equal folds of the original scheme and costs almost
+# nothing in variance selection, which has no power at that sample size
+# anyway. Being eventually inactive, it leaves n_j / n -> pi_j and hence
+# Theorem 1 untouched.
+MIN_FOLD1 = 1250
+
 # Candidate k values, as fractions of the fold the model is built on. A
 # fixed grid cannot serve every sample size: 2000 neighbours is 160% of the
 # fold at n=5000 and 8% of it at n=100000, so the same grid was unusable at
@@ -99,6 +113,28 @@ def k_grid(n_train: int) -> npt.NDArray[np.intp]:
     g = np.round(np.asarray(K_GRID_FRACTIONS, dtype=float) * int(n_train))
     g = np.unique(np.maximum(g, MIN_K).astype(np.intp))
     return g[g <= int(n_train) - 1]
+
+
+def fold_sizes(n: int) -> Tuple[int, int, int, int]:
+    """Sizes of the folds D1..D4 of Figure 2 for a sample of size n.
+
+    FOLD_FRACTIONS scaled by n, except that D1 is floored at MIN_FOLD1 and
+    the shortfall is taken from D3. The two fitting folds D2 and D4 keep
+    their fractions exactly, so the estimators themselves are unaffected by
+    the floor. D1 + D2 + D3 + D4 == n by construction.
+    """
+    n = int(n)
+    n1 = max(int(FOLD_FRACTIONS[0] * n), min(int(FOLD_FRACTIONS[1] * n), MIN_FOLD1))
+    n2 = int(FOLD_FRACTIONS[1] * n)
+    n4 = int(FOLD_FRACTIONS[3] * n)
+    n3 = n - n1 - n2 - n4
+    sizes = (n1, n2, n3, n4)
+    if min(sizes) < 2:
+        raise ValueError(
+            "n={} is too small for the four-fold layout: sizes would be {}. "
+            "Each of D1..D4 needs at least 2 points.".format(n, sizes)
+        )
+    return sizes
 DEFAULT_QUANTILE_VALUE = 0.1
 DEFAULT_QUANTILE_THRESHOLD = 0.99
 
@@ -618,7 +654,7 @@ def no_initialize_knn(x, y, grida=None, gridv=None, quantile=DEFAULT_QUANTILE_TH
     # Same folds as initialize_knn; only the selection step is skipped
     rng = np.random.RandomState(RANDOM_STATE_DEFAULT)
     n = x.shape[0]
-    cuts = np.cumsum([int(n * f) for f in FOLD_FRACTIONS])[:-1]
+    cuts = np.cumsum(fold_sizes(n))[:-1]
     i1, i2, i3, i4 = np.split(rng.permutation(n), cuts)
     x2, y2 = x[i2], y[i2]
     x4, y4 = x[i4], y[i4]
@@ -641,7 +677,7 @@ def initialize_knn(x, y, grida=None, gridv=None, quantile=DEFAULT_QUANTILE_THRES
     # Four balanced folds D1..D4 (~n/4 each), one per task (Fig. 2)
     rng = np.random.RandomState(RANDOM_STATE_DEFAULT)
     n = x.shape[0]
-    cuts = np.cumsum([int(n * f) for f in FOLD_FRACTIONS])[:-1]
+    cuts = np.cumsum(fold_sizes(n))[:-1]
     i1, i2, i3, i4 = np.split(rng.permutation(n), cuts)
     x1, y1 = x[i1], y[i1]   # D1: feature selection, mean
     x2, y2 = x[i2], y[i2]   # D2: fit mean + select k_avg
