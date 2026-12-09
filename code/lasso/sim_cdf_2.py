@@ -63,23 +63,23 @@ def sim_scenario(z, scenario):
         g0 = 5 * np.sum(z[0:3])   # sigma^2: X1,X2,X3   Ssigma={1,2,3}
     elif scenario == 6:
         f0 = 5 * np.sum(z[0:2])   # m: X1,X2         Sm={1,2}
-        g0 = 5 * np.sum(z[2:4])   # sigma^2: X3,X4   Ssigma={3,4}
+        g0 = 5 * np.sum(z[3:5])   # sigma^2: X4,X5   Ssigma={4,5}
     elif scenario == 7:
         f0 = 5 * np.sum(z[0:3])   # m: X1,X2,X3      Sm={1,2,3}
         g0 = 5 * np.sum(z[1:4])   # sigma^2: X2,X3,X4   Ssigma={2,3,4}
     elif scenario == 8:
-        f0 = 5 * np.sum(z[0:8])   # m: X1..X8        Sm={1,...,8}
+        f0 = 5 * np.sum(z[0:7])   # m: X1..X7        Sm={1,...,7}
         g0 = 1                    # sigma^2: const   Ssigma=empty
     elif scenario == 9:
         f0 = 0                    #                  Sm=empty
-        g0 = 5 * np.sum(z[0:8])   # sigma^2: X1..X8  Ssigma={1,...,8}
+        g0 = 5 * np.sum(z[0:7])   # sigma^2: X1..X7  Ssigma={1,...,7}
     elif scenario == 10:
         f0 = 5 * np.sum(z[0:5])   # m: X1..X5        Sm={1,2,3,4,5}
-        g0 = 5 * np.sum(z[6:8])   # sigma^2: X7,X8   Ssigma={7,8}
+        g0 = 5 * np.sum(z[7:9])   # sigma^2: X8,X9   Ssigma={8,9}
     elif scenario == 11:
         # No aparece en la Tabla 1 (no se reporta). Se deja tal cual.
-        f0 = 5 * np.sum(z[0:4])   # m: X1..X4        Sm={1,2,3,4}
-        g0 = 5 * np.sum(z[5:10])  # sigma^2: X6..X10 Ssigma={6,7,8,9,10}
+        f0 = 5 * np.sum(z[0:3])   # m: X1,X2,X3      Sm={1,2,3}
+        g0 = 5 * np.sum(z[5:9])   # sigma^2: X6..X9  Ssigma={6,...,9}
     elif scenario == 12:
         # DGP de la Figura 1 / Tabla 5 (sec. 5.2)
         f0 = np.exp(3 * z[0] * z[1])   # m: exp(3*X1*X2)  (interaccion)
@@ -129,7 +129,10 @@ if __name__ == '__main__':
     pandas2ri.activate()
 
     # Read the file with the R code snippet
-    with open('./script.r', 'r') as f:
+    # Resolved against this file's directory, not the working directory, and
+    # spelled script.R: Linux is case-sensitive even though macOS is not.
+    _script_r = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'script.R')
+    with open(_script_r, 'r') as f:
         string = f.read()
     # Parse using STAP
     r_package = SignatureTranslatedAnonymousPackage(string, "my_package")
@@ -140,7 +143,12 @@ if __name__ == '__main__':
     _grida = None  # None -> k_grid() lo deriva como fracciones del fold correspondiente
     _gridv = None
 
-    z = np.linspace(-2, 100, 1000)
+    # Same grid as sim_cdf.py's Z_RANGE for scenario 12: it covers the
+    # support of Y, [1, 20.1] for the mean plus about 5 sigma either side.
+    # Kept as a literal rather than imported, because both scripts configure
+    # rpy2 at module level and importing one into the other would apply those
+    # settings twice.
+    z = np.linspace(-7, 28, 1000)
 
     # Representative point(s) at which the conditional CDF is drawn (X = z fixed).
     # Widen to e.g. list(range(10)) to generate several and pick the clearest one.

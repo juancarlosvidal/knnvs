@@ -47,7 +47,7 @@ if __name__ == '__main__':
 
     str_sim = 'lar2-fs-[]-[0:7]'
     fa_gt = np.array([])  # Ground truth of important variables in mean
-    fv_gt = np.array([0, 1, 2, 3, 5, 6, 7])   # Ground truth of important variables in variance
+    fv_gt = np.array([0, 1, 2, 3, 4, 5, 6])   # Ground truth of important variables in variance
 
     grida = None  # None -> k_grid() lo deriva como fracciones del fold correspondiente
     gridv = None

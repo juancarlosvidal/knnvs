@@ -49,8 +49,8 @@ if __name__ == "__main__":
     p_list = [5, 10, 20, 50]
 
     str_sim = "med4-fs-[0:3]-[1:4]"
-    fa_gt = np.array([1, 2])  # Ground truth of important variables in mean
-    fv_gt = np.array([])  # Ground truth of important variables in variance
+    fa_gt = np.array([0, 1, 2])  # Ground truth of important variables in mean
+    fv_gt = np.array([1, 2, 3])  # Ground truth of important variables in variance
 
     grida = None  # None -> k_grid() lo deriva como fracciones del fold correspondiente
     gridv = None
