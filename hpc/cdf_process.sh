@@ -1,8 +1,24 @@
 #!/bin/bash
-#SBATCH -c 16
+#SBATCH -c 2
 #SBATCH --mem=128gb
 #SBATCH -J cdf
-#SBATCH --array=1-44%10
+
+# No #SBATCH --array here on purpose. A header array applies to every
+# submission of this script, including the single-cell form with explicit
+# arguments, which then submits the whole array with every task computing the
+# same cell into the same file. Pass the range on the command line instead:
+#
+#     sbatch --qos=small --array=1-44 hpc/cdf_process.sh
+#
+# -c 2, not 16. The work is single threaded: the replicate loop measured 99.6%
+# of one core, so 16 reserved 15 cores it never used. That was not merely
+# wasteful, it was the reason the run was stuck at about ten concurrent tasks:
+# the small QOS caps a job at cpu=6, so asking for 16 locked us out of the only
+# generous queue on the cluster and left only regular (10 running) and large
+# (2). With -c 2 the job fits small, which allows 400 running jobs, 144 h of
+# wall and no memory cap of its own (MaxTRES cpu=6,node=2; MaxTRESPU cpu=400),
+# so all 44 tasks run at once and the grid finishes in about the time of its
+# longest task. Thread counts are pinned below to keep that promise honest.
 
 # Table 5 of the paper (Section 5.2, tab:gamlss): VS-k-NN with and without
 # feature selection against GAMLSS on the conditional distribution.
@@ -121,6 +137,12 @@ fi
 # Cell and replicate range from the array index, or from arguments 3 to 6 for
 # a single manual run: n, p, rep-start, rep-end.
 if [ -n "$3" ] && [ -n "$4" ]; then
+    if [ -n "$SLURM_ARRAY_TASK_ID" ]; then
+        echo "ERROR: celda explicita ($3, $4) dentro de un array."
+        echo "       Las tareas calcularian todas la misma celda en el mismo"
+        echo "       fichero. Manda una sola:  sbatch hpc/cdf_process.sh $*"
+        exit 1
+    fi
     CELL_N=$3
     CELL_P=$4
     CELL_LO=${5:-0}
@@ -163,6 +185,13 @@ fi
 # "Setting LC_CTYPE failed" porque hereda un locale que no existe ahi, y en C
 # el separador decimal es el punto, que es justo lo que el CSV necesita.
 export LC_ALL=C
+
+# One thread, to match -c 2. R's linear algebra can otherwise spawn a thread
+# per core of the host, which the cgroup then throttles: the job gets slower,
+# not faster, and the timings stop being comparable between nodes.
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
 
 export R_HOME=$("$CONDA_ENV/bin/R" RHOME)
 export LD_LIBRARY_PATH="$R_HOME/lib:$LD_LIBRARY_PATH"
