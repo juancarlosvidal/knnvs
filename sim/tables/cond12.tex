@@ -1,0 +1,23 @@
+\begin{table*}[!t]
+	\caption{Performance evaluations in Scenario~12 (large-$p$ regime) of the estimators $\overline{x}$ and $\hat{v}$ for the different VS-$k$-NN settings described in the text, with and without feature selection. We report the mean squared error, averaging over 300 Monte Carlo simulations.}
+    \label{tab:cond12}
+    \centering
+    \footnotesize
+        \begin{tabular}{c|c|cc|cc|cc|cc}
+                \multicolumn{2}{c}{$\;$} & \multicolumn{2}{c}{$p=10$} & \multicolumn{2}{c}{$p=25$} & \multicolumn{2}{c}{$p=50$} & \multicolumn{2}{c}{$p=100$}  \\
+                & $N$ & $\overline{x}$ & $\hat{v}$ & $\overline{x}$ & $\hat{v}$ & $\overline{x}$ & $\hat{v}$ & $\overline{x}$ & $\hat{v}$ \\
+                \hline
+                \parbox[t]{2mm}{\multirow{5}{*}{\rotatebox[origin=c]{90}{FS}}} & 5\,000 & \nw{0.1129} & \nw{0.0940} & \nw{0.1153} & \nw{0.1221} & \nw{0.1153} & \nw{0.1408} & \nw{0.1122} & \nw{0.1549} \\
+        & 10\,000 & \nw{0.0734} & \nw{0.0606} & \nw{0.0748} & \nw{0.0639} & \nw{0.0747} & \nw{0.0711} & \nw{0.0746} & \nw{0.0844} \\
+        & 20\,000 & \nw{0.0454} & \nw{0.0160} & \nw{0.0448} & \nw{0.0141} & \nw{0.0448} & \nw{0.0153} & \nw{0.0455} & \nw{0.0144} \\
+        & 50\,000 & \nw{0.0266} & \nw{0.0057} & \nw{0.0266} & \nw{0.0062} & \nw{0.0265} & \nw{0.0060} & \nw{0.0267} & \nw{0.0058} \\
+        & 100\,000 & \nw{0.0161} & \nw{0.0035} & \nw{0.0160} & \nw{0.0035} & \nw{0.0161} & \nw{0.0035} & \nw{0.0158} & \nw{0.0036} \\
+                \hline
+                \parbox[t]{2mm}{\multirow{5}{*}{\rotatebox[origin=c]{90}{No FS}}} & 5\,000 & \nw{1.9182} & \nw{10.6172} & \nw{3.4231} & \nw{17.1701} & \nw{4.3396} & \nw{20.9064} & \nw{4.9480} & \nw{26.4298} \\
+        & 10\,000 & \nw{1.6266} & \nw{8.6210} & \nw{3.1613} & \nw{15.0249} & \nw{4.1030} & \nw{19.0632} & \nw{4.8009} & \nw{24.1433} \\
+        & 20\,000 & \nw{1.3840} & \nw{6.4397} & \nw{2.9324} & \nw{12.5335} & \nw{3.9042} & \nw{16.5871} & \nw{4.6501} & \nw{21.6634} \\
+        & 50\,000 & \nw{1.1700} & \nw{4.3533} & \nw{2.6590} & \nw{10.7594} & \nw{3.6499} & \nw{14.8019} & \nw{4.4645} & \nw{19.0600} \\
+        & 100\,000 & \nw{1.1144} & \nw{3.6274} & \nw{2.5592} & \nw{8.7779} & \nw{3.5608} & \nw{13.5125} & \nw{4.3500} & \nw{18.2456} \\
+                \hline
+        \end{tabular}
+\end{table*}
