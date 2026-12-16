@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH -c 2
-#SBATCH --mem=128gb
+#SBATCH --mem=32gb
 #SBATCH -J cdf
 
 # No #SBATCH --array here on purpose. A header array applies to every
@@ -8,7 +8,7 @@
 # arguments, which then submits the whole array with every task computing the
 # same cell into the same file. Pass the range on the command line instead:
 #
-#     sbatch --qos=small --array=1-44 hpc/cdf_process.sh
+#     sbatch --qos=small --array=1-64 hpc/cdf_process.sh
 #
 # -c 2, not 16. The work is single threaded: the replicate loop measured 99.6%
 # of one core, so 16 reserved 15 cores it never used. That was not merely
@@ -48,15 +48,29 @@
 # largest uniform B whose biggest cell still fits one 196 h wall window:
 # 142.6 h at n=100000, where B = 70 would be 199.6 h.
 #
-# Sharding. One task per cell would leave the four n=100000 cells at 142.6 h
-# each on the critical path. Splitting a cell's replicates over several tasks
-# puts them on several machines at once: with the shard counts below the
-# longest task is ~24 h and the whole grid is throughput-bound rather than
-# latency-bound. This is only sound because each replicate is seeded from
+# Sharding, and why the counts are uneven. Cost per replicate was measured,
+# not guessed: two single-replicate calibration jobs on the cluster gave 341 s
+# at (n=50000, p=10) and 1645 s at (n=100000, p=10), fixing the exponent in n
+# at 2.27, and a local sweep at n=8000 gave 61.7 s, 142.2 s and 394.8 s at
+# p=25, 50 and 100, fixing the exponent in p at 1.34. The grid is therefore
+# wildly uneven: a cell costs 0.03 h at (5000, 10) and 500 h at (100000, 100),
+# a factor of 17000. One task per cell would put that 500 h cell alone on the
+# critical path, far past any wall. The counts below size each cell's shards
+# so that no task runs much past 20 h, which with the 400 slots of the small
+# QOS makes the whole grid about a day of wall clock rather than a week.
+#
+# Sharding is only sound because each replicate is seeded from
 # (scenario, n, p, i), so shards compute different data and their union is
 # exactly what one serial run would write -- verified, not assumed. Join them
 # with
 #     python3 code/merge_cdf_shards.py --expect 50 sim/cdf/data
+#
+# Memory: 32gb against a measured MaxRSS of 1.8 GB at (50000, 10) and 4.8 GB
+# at (100000, 10). The earlier 128gb, and the 250gb used for calibration, were
+# both wrong by more than an order of magnitude and restricted the job to the
+# three or four fat nodes for no reason. The p=100 cells were not measured and
+# fit a hundred smoothers rather than ten, so check MaxRSS on the first of
+# those tasks before trusting this number for the rest.
 #
 # Resumable, and now exactly so: a task killed on the time limit continues
 # from the rows in its own shard and reproduces an uninterrupted run row for
@@ -77,10 +91,19 @@ B=50
 # the script rejects a value that is not in the scenario's own grid.
 N_LIST=(5000 10000 20000 50000 100000)
 P_LIST=(10 25 50 100)
-# Shards per cell, index for index with N_LIST, chosen so no task runs much
-# past a day: at B=50 a cell costs 1.1 h, 3.0 h, 9.3 h, 43.7 h and 142.6 h.
-# Raise these to use more machines; the merge step does not care how many.
-SHARDS=(1 1 1 2 6)
+# Shards per cell, one entry per (n, p) in the order the task table is built:
+# n slowest, p fastest. Sized from the measured cost so that no task runs much
+# past 20 h. Raise any of them to use more machines; the merge step does not
+# care how many, and a cell whose count changes only needs its own shards
+# recomputed. The commented column is the cell's cost in hours at B=50.
+SHARDS=(
+#   p=10  p=25  p=50  p=100
+     1     1     1     1      # n=5000      0.0   0.1   0.2   0.6
+     1     1     1     1      # n=10000     0.1   0.4   1.1   2.7
+     1     1     1     1      # n=20000     0.6   2.0   5.1  12.9
+     1     1     3     6      # n=50000     4.7  16.2  40.9 103.6
+     2     4    10    25      # n=100000   22.8  78.0 197.4 499.8
+)
 
 # The flat task table, built the same way on every task so the index means the
 # same thing everywhere. Order: n slowest, then p, then shard, which puts the
@@ -88,8 +111,14 @@ SHARDS=(1 1 1 2 6)
 TASK_N=(); TASK_P=(); TASK_LO=(); TASK_HI=()
 for _i in "${!N_LIST[@]}"; do
     _n=${N_LIST[$_i]}
-    _k=${SHARDS[$_i]}
-    for _p in "${P_LIST[@]}"; do
+    for _j in "${!P_LIST[@]}"; do
+        _p=${P_LIST[$_j]}
+        _k=${SHARDS[$(( _i * ${#P_LIST[@]} + _j ))]}
+        if [ -z "$_k" ] || [ "$_k" -lt 1 ]; then
+            echo "ERROR: SHARDS no tiene entrada para n=$_n p=$_p"
+            echo "       Necesita ${#N_LIST[@]} x ${#P_LIST[@]} entradas."
+            exit 1
+        fi
         for (( _s = 0; _s < _k; _s++ )); do
             TASK_N+=("$_n")
             TASK_P+=("$_p")
@@ -106,21 +135,20 @@ N_TASKS=${#TASK_N[@]}
 # the cheap half and the big half separately rather than reserving 250 GB for
 # all 44 tasks:
 #
-#     sbatch --array=1-12  hpc/cdf_process.sh                 # n <= 20000
-#     sbatch --array=13-44 --mem=250gb hpc/cdf_process.sh     # n >= 50000
+#     sbatch --qos=small --array=1-64 hpc/cdf_process.sh
 #
-# Only hpc-fat1 (1027 GB), gpu5/6 (375 GB) and gpu3/4 (253 GB) can host 250gb.
-# Run "hpc/cdf_process.sh --list" on the login node to print the table and
-# check those ranges before submitting.
+# One submission is enough now that 32gb fits any node and the small QOS takes
+# 400 running and 800 submitted. Run "hpc/cdf_process.sh --list" on the login
+# node first to print the task table.
 #
-# Before committing the big half, calibrate the cost model, which is fitted on
-# n <= 8000 and extrapolated twelvefold. One replicate of each large size:
+# A single replicate of any cell, for calibration, costs nothing and is not
+# thrown away: it lands in that shard as replicate 0 and the task resumes from
+# it. The p=100 cells have not been timed on the cluster, so
 #
-#     sbatch --mem=250gb hpc/cdf_process.sh 12 0.01 50000  10 0 1
-#     sbatch --mem=250gb hpc/cdf_process.sh 12 0.01 100000 10 0 1
+#     sbatch --qos=small hpc/cdf_process.sh 12 0.01 100000 100 0 1
 #
-# Neither is thrown away: each lands in its shard as replicate 0 and the full
-# task resumes from it.
+# is worth running before the rest: it is the most expensive cell by a wide
+# margin and the only one whose cost rests on extrapolating the p exponent.
 
 if [ "$1" = "--list" ]; then
     printf '%4s %9s %5s %12s %s\n' id n p replicas fichero
