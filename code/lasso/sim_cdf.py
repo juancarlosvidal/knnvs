@@ -1,5 +1,6 @@
 import math
 import argparse
+import hashlib
 import os
 import sys
 
@@ -159,6 +160,23 @@ def fitted_normal_cdf(mu, var, z):
     return norm.cdf((z[None, :] - mu[:, None]) / sd[:, None])
 
 
+def replicate_seed(scenario, n, d, i):
+    """A 32-bit seed for one replicate, from its coordinates.
+
+    Seeding per replicate rather than once per process is what makes the run
+    shardable: a replicate's data depend only on (scenario, n, p, i), so any
+    subset of the replicates can be computed by any process, in any order, and
+    the union is exactly what one serial run would have produced. Seeding per
+    cell instead would make every shard of a cell compute the same data.
+
+    Hashed rather than arithmetic. Seeds like s*10**6 + i are adjacent integers,
+    and adjacent seeds are a known way to get correlated streams out of the
+    Mersenne Twister; a digest spreads them over the whole 32-bit range.
+    """
+    key = '%d-%d-%d-%d' % (scenario, n, d, i)
+    return int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], 'big')
+
+
 def simulate(n, d, scenario):
     x = np.random.uniform(0, 1, (n, d)).astype('float32')
     eps = np.random.standard_normal(n)
@@ -195,6 +213,15 @@ if __name__ == '__main__':
                         help='Run only this sample size instead of the whole n grid')
     parser.add_argument('-P', '--p', type=int, default=None,
                         help='Run only this dimension instead of the whole p grid')
+    # Replicate sharding, so one cell can be spread over several machines.
+    # Each replicate is seeded from (scenario, n, p, i), so any subset of the
+    # replicates can be computed by any process, in any order, and the union is
+    # exactly what one serial run would have produced. Without that, shards of
+    # a cell would all start from the same stream and compute the same data.
+    parser.add_argument('--rep-start', type=int, default=None,
+                        help='First replicate index of this shard (inclusive)')
+    parser.add_argument('--rep-end', type=int, default=None,
+                        help='Last replicate index of this shard (exclusive)')
     args = parser.parse_args()
 
     _scenario = args.scenario
@@ -249,6 +276,18 @@ if __name__ == '__main__':
     # alpha goes in the name, as in sim_lasso.py: the file is resumable, and
     # without it a run at a different alpha would silently append its rows to
     # those of the previous one.
+    # Sharding needs a single cell: resume_csv maps a row count to a position
+    # in the grid, which only works when the file holds one cell's rows.
+    _sharded = args.rep_start is not None or args.rep_end is not None
+    if _sharded and (args.n is None or args.p is None):
+        parser.error('--rep-start/--rep-end requieren -N y -P: un shard es de '
+                     'una sola celda')
+    _rep_lo = 0 if args.rep_start is None else args.rep_start
+    _rep_hi = _n_sims if args.rep_end is None else args.rep_end
+    if not 0 <= _rep_lo < _rep_hi <= _n_sims:
+        parser.error('rango de replicas invalido: [%d, %d) con B=%d'
+                     % (_rep_lo, _rep_hi, _n_sims))
+
     # The cell goes in the name when the grid was restricted. Two cells
     # writing to one file would interleave their rows, and resume_csv maps a
     # row count to a position in the grid: it would resume the wrong cell.
@@ -257,6 +296,8 @@ if __name__ == '__main__':
         _cell += '_n{}'.format(args.n)
     if args.p is not None:
         _cell += '_p{}'.format(args.p)
+    if _sharded:
+        _cell += '_r{}-{}'.format(_rep_lo, _rep_hi)
     _out_path = os.path.join(
         _output_dir, 'cdf_scenario_{}_{}{}.csv'.format(_scenario, _alpha, _cell))
     header = ['SCENARIO', 'SIM', 'N', 'P', 'MSE_ECDF1', 'MSE_ECDF2',
@@ -275,11 +316,10 @@ if __name__ == '__main__':
     # already on disk instead of truncating them. Each (n, p) combo writes
     # exactly _n_sims rows in order, so the row count maps to a position.
     #
-    # Caveat, shared with sim_lasso.py: the seeds are set once above and the
-    # skipped replicates are not redrawn, so a resumed run's later rows come
-    # from a different point of the random stream than an uninterrupted run
-    # would have used. Every row is still an independent draw from the same
-    # DGP; what is lost is byte-for-byte reproduction of a given run.
+    # Unlike sim_lasso.py, a resumed run here reproduces an uninterrupted one
+    # row for row, because each replicate is seeded from its own coordinates
+    # rather than drawn from one stream set up once at the start. That is also
+    # what makes a cell shardable across machines. See replicate_seed.
     _mode, _combos_done, _i_done, _n_done = resume_csv(_out_path, header, _n_sims)
 
     with open(_out_path, _mode, newline='') as file:
@@ -296,23 +336,21 @@ if __name__ == '__main__':
                 if _combo_idx < _combos_done:
                     _combo_idx += 1
                     continue
-                _i_start = _i_done if _combo_idx == _combos_done else 0
+                _i_start = (_rep_lo + _i_done if _combo_idx == _combos_done
+                            else _rep_lo)
                 _combo_idx += 1
 
-                # Seeded per cell, not once per process. With one process per
-                # cell a single seed at the top would make cells sharing p
-                # share their design matrix: simulate() draws the uniforms
-                # before the errors, so the first n1 rows of the n2 > n1
-                # design are the n1 design itself (verified). The serial run
-                # over the whole grid did not have that, because each cell
-                # continued the stream where the previous one left it. Seeding
-                # from the cell restores independence between cells and makes
-                # a per-cell run and a whole-grid run agree.
-                _seed = (_scenario * 1000003 + _n * 1009 + _p) % (2 ** 32 - 1)
-                random.seed(_seed)
-                np.random.seed(_seed)
-
-                for _i in range(_i_start, _n_sims):
+                for _i in range(_i_start, _rep_hi):
+                    # Seeded here, per replicate, and not once per process.
+                    # This is what lets a cell be split across machines and a
+                    # killed task be resumed, both without changing a single
+                    # number: see replicate_seed. It also removes the old
+                    # caveat that a resumed run's later rows came from a
+                    # different point of the stream than an uninterrupted
+                    # run's would have.
+                    _seed = replicate_seed(_scenario, _n, _p, _i)
+                    random.seed(_seed)
+                    np.random.seed(_seed)
 
                     # ---- Training data + models (one fit per replicate) ----
                     _x, _y = simulate(_n, _p, _scenario)
