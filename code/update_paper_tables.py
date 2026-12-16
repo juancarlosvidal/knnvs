@@ -55,9 +55,7 @@ TABLES = {
     "tab:lar2": ("lar2", "large"),
     "tab:lar3": ("lar3", "large"),
     "tab:lar4": ("lar4", "large"),
-    # Pending: add  "tab:cond12": ("cond12", "cond")  once hpc/cond12_process.sh
-    # has run and sim/cond/data/cond12{,_no}.csv exist. Adding it before the
-    # table is in main.tex makes this script exit on the missing-label check.
+    "tab:cond12": ("cond12", "cond"),
 }
 
 NEWCOMMAND = r"\newcommand{\nw}[1]{\textcolor{blue}{#1}}"
