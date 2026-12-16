@@ -2,7 +2,7 @@
 #SBATCH -c 16
 #SBATCH --mem=128gb
 #SBATCH -J cdf
-#SBATCH --array=1-12%6
+#SBATCH --array=1-20%8
 
 # Table 5 of the paper (Section 5.2, tab:gamlss): VS-k-NN with and without
 # feature selection against GAMLSS on the conditional distribution.
@@ -11,21 +11,31 @@
 # m(X) = exp(3*X1*X2) and sigma^2(X) = X3 + X4. The array is over the (n, p)
 # grid instead, one cell per task.
 #
-# Why one task per cell, and why the grid stops at n=20000
-# -------------------------------------------------------
+# Why one task per cell, and why B varies by row
+# ---------------------------------------------
 # This ran first as a single serial process over the full 20-cell grid and
 # could not have finished. Almost all of the cost is one rung of the GAMLSS
 # hierarchy: fitting a model with pb() smoothers. Measured at n=8000, a
 # replicate takes 59.0 s with that rung and 2.68 s without it, and the fit
 # alone (as opposed to predicting on the test set) is 36.4 s of it. The cost
-# grows as ~n^1.71, which puts a single 300-replicate cell at
+# grows as ~n^1.71, which puts one replicate at 0.87 h at n=50000 and 2.85 h
+# at n=100000 of cluster time, so 300 replicates there would be 262 h and
+# 856 h against a 196 h wall.
 #
-#     n=20000   55.7 h        n=50000   262.5 h       n=100000   856.1 h
+# The fix is fewer replicates where a replicate is expensive, which costs less
+# accuracy than it looks like: the standard error goes with 1/sqrt(B), not 1/B,
+# and the per-replicate noise falls with n (measured CV 7.2%, 5.8%, 5.6% at
+# n = 5000, 10000, 20000). The resulting relative standard error is nearly flat
+# across the table,
 #
-# against a 196 h wall. The n>=50000 block alone is ~4500 cluster hours, so
-# the paper's Table 5 reports n in {5000, 10000, 20000}; extending it is a
-# scientific decision with a four-figure hour price tag, not a resubmission.
-# To extend it, add the sizes back to N_LIST and widen the --array range.
+#     n       5000    10000   20000   50000   100000
+#     B        300      300     300     200       60
+#     h/cell   6.3     17.8    55.7   174.9    171.1
+#     SE      0.42%   0.33%   0.32%   0.37%    0.65%
+#
+# so every cell fits in one wall window with no resubmission chain, and the
+# whole remaining grid is ~7 days of wall clock with the cells in parallel.
+# Table 5 must state that B varies by row.
 #
 # One cell per task also means one CSV per cell: two cells appending to the
 # same file would interleave their rows, and resume_csv maps a row count to a
@@ -48,17 +58,49 @@ OUTDIR=sim/cdf/data
 
 # The grid this array covers. Must be a subset of sim_config() in sim_cdf.py;
 # the script rejects a value that is not in the scenario's own grid.
-N_LIST=(5000 10000 20000)
+N_LIST=(5000 10000 20000 50000 100000)
 P_LIST=(10 25 50 100)
+# Replicates per n, index for index with N_LIST. See the table above.
+B_LIST=(300 300 300 200 60)
+
+# Memory: the n>=50000 cells fit a gamlss with pb() smoothers over that many
+# rows, and the LASSO runs already hit OOM at n=100000 against --mem=128gb
+# (real MaxRSS 123-126 GB). #SBATCH --mem cannot vary per array task, so submit
+# the big half with an override, which beats reserving 250 GB for all 20:
+#
+#     sbatch --array=1-12  hpc/cdf_process.sh                  # n <= 20000
+#     sbatch --array=13-20 --mem=250gb hpc/cdf_process.sh      # n >= 50000
+#
+# Only hpc-fat1 (1027 GB), gpu5/6 (375 GB) and gpu3/4 (253 GB) can host 250gb.
+#
+# Before committing the ~570 h of the n=100000 block, calibrate the cost model,
+# which is fitted on n <= 8000 and extrapolated twelve-fold. One replicate:
+#
+#     sbatch --mem=250gb hpc/cdf_process.sh 12 0.01 100000 10 1
+#
+# That replicate is not thrown away: it lands in that cell's CSV as replicate
+# 0 and the full task resumes from it.
 
 # Cell from the array index, or from arguments 3 and 4 for a single manual run.
+# Argument 5 overrides the replicate count, for calibration runs.
 if [ -n "$3" ] && [ -n "$4" ]; then
     CELL_N=$3
     CELL_P=$4
+    CELL_B=$5
+    if [ -z "$CELL_B" ]; then
+        for _i in "${!N_LIST[@]}"; do
+            [ "${N_LIST[$_i]}" = "$CELL_N" ] && CELL_B=${B_LIST[$_i]}
+        done
+    fi
+    if [ -z "$CELL_B" ]; then
+        echo "ERROR: n=$CELL_N no esta en N_LIST y no diste B como argumento 5"
+        exit 1
+    fi
 elif [ -n "$SLURM_ARRAY_TASK_ID" ]; then
     _idx=$((SLURM_ARRAY_TASK_ID - 1))
     CELL_N=${N_LIST[$((_idx / ${#P_LIST[@]}))]}
     CELL_P=${P_LIST[$((_idx % ${#P_LIST[@]}))]}
+    CELL_B=${B_LIST[$((_idx / ${#P_LIST[@]}))]}
     if [ -z "$CELL_N" ] || [ -z "$CELL_P" ]; then
         echo "ERROR: el indice $SLURM_ARRAY_TASK_ID se sale de la rejilla"
         echo "       (${#N_LIST[@]} x ${#P_LIST[@]} = $(( ${#N_LIST[@]} * ${#P_LIST[@]} )) celdas)"
@@ -110,8 +152,8 @@ OUT="$OUTDIR/cdf_scenario_${SCENARIO}_${ALPHA}_n${CELL_N}_p${CELL_P}.csv"
 # p-value reprs with newlines inside a field, every column of this one is a
 # scalar, so a line is a row.
 if [ -f "$OUT" ]; then
-    echo "resuming $OUT ($(( $(wc -l < "$OUT") - 1 )) of 300 rows present)"
+    echo "resuming $OUT ($(( $(wc -l < "$OUT") - 1 )) of $CELL_B rows present)"
 fi
-echo "scenario=$SCENARIO alpha=$ALPHA n=$CELL_N p=$CELL_P -> $OUT"
+echo "scenario=$SCENARIO alpha=$ALPHA n=$CELL_N p=$CELL_P B=$CELL_B -> $OUT"
 $PYTHON code/lasso/sim_cdf.py -s "$SCENARIO" -a "$ALPHA" -o "$OUTDIR" \
-        -N "$CELL_N" -P "$CELL_P"
+        -N "$CELL_N" -P "$CELL_P" -B "$CELL_B"

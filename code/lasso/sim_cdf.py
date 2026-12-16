@@ -182,6 +182,15 @@ if __name__ == '__main__':
     # Restricting the grid here lets one SLURM array task own one cell, with
     # its own resumable CSV, so the cells run in parallel instead of in
     # sequence. Without these flags the behaviour is exactly as before.
+    # Replicates per cell. The paper's B = 300 is affordable up to n = 20000;
+    # beyond it a replicate costs ~0.9 h (n=50000) and ~2.9 h (n=100000) of
+    # cluster time, so the large cells run with fewer. Because the per-replicate
+    # noise falls with n (measured CV 7.2%, 5.8%, 5.6% at n = 5000, 10000,
+    # 20000), B = 200 at n = 50000 gives a relative standard error of 0.37%,
+    # slightly better than B = 300 at n = 5000 (0.42%); B = 60 at n = 100000
+    # gives 0.65%. The table has to state that B varies by row.
+    parser.add_argument('-B', '--n-sims', type=int, default=300,
+                        help='Monte Carlo replicates per (n, p) cell (default: 300)')
     parser.add_argument('-N', '--n', type=int, default=None,
                         help='Run only this sample size instead of the whole n grid')
     parser.add_argument('-P', '--p', type=int, default=None,
@@ -212,7 +221,7 @@ if __name__ == '__main__':
     # Parse using STAP
     r_package = SignatureTranslatedAnonymousPackage(string, "my_package")
 
-    _n_sims = 300          # Monte Carlo replicates (paper: B = 300)
+    _n_sims = args.n_sims  # Monte Carlo replicates (paper: B = 300 up to n = 20000)
     _n_test = 5000         # Independent test set size (paper: Dtest = 5000)
     _n_list, _p_list = sim_config(_scenario)
     # A requested value absent from the scenario's grid is a typo in the
@@ -289,6 +298,20 @@ if __name__ == '__main__':
                     continue
                 _i_start = _i_done if _combo_idx == _combos_done else 0
                 _combo_idx += 1
+
+                # Seeded per cell, not once per process. With one process per
+                # cell a single seed at the top would make cells sharing p
+                # share their design matrix: simulate() draws the uniforms
+                # before the errors, so the first n1 rows of the n2 > n1
+                # design are the n1 design itself (verified). The serial run
+                # over the whole grid did not have that, because each cell
+                # continued the stream where the previous one left it. Seeding
+                # from the cell restores independence between cells and makes
+                # a per-cell run and a whole-grid run agree.
+                _seed = (_scenario * 1000003 + _n * 1009 + _p) % (2 ** 32 - 1)
+                random.seed(_seed)
+                np.random.seed(_seed)
+
                 for _i in range(_i_start, _n_sims):
 
                     # ---- Training data + models (one fit per replicate) ----

@@ -33,7 +33,10 @@ import os
 import sys
 from collections import OrderedDict
 
-N_SIMS = 300
+# Replicates per n, as in hpc/cdf_process.sh. B varies by row because a
+# replicate costs ~0.9 h at n=50000 and ~2.9 h at n=100000 of cluster time.
+B_BY_N = {5000: 300, 10000: 300, 20000: 300, 50000: 200, 100000: 60}
+B_DEFAULT = 300
 
 
 def read_rows(path):
@@ -76,10 +79,11 @@ def main():
     print('-' * 70)
     for (n, p), rows in cells.items():
         out = '%s_n%d_p%d%s' % (stem, n, p, ext)
-        estado = 'completa' if len(rows) == N_SIMS else 'parcial'
-        if len(rows) > N_SIMS:
-            sys.exit('celda n=%d p=%d tiene %d filas, mas de %d: aborto'
-                     % (n, p, len(rows), N_SIMS))
+        b = B_BY_N.get(n, B_DEFAULT)
+        estado = 'completa' if len(rows) == b else 'parcial (de %d)' % b
+        if len(rows) > b:
+            sys.exit('celda n=%d p=%d tiene %d filas, mas de las %d que le '
+                     'tocan: aborto' % (n, p, len(rows), b))
         print('%-10d %-7d %7d  %s  (%s)'
               % (n, p, len(rows), os.path.basename(out), estado))
         total += len(rows)
