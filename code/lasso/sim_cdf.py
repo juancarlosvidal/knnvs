@@ -175,6 +175,17 @@ if __name__ == '__main__':
     parser.add_argument('-a', '--alpha', default="0.05", type=float, help='alpha')
     parser.add_argument('-o', '--output-dir', default=".", type=str,
                         help='Directory where the CSV will be saved (default: current directory)')
+    # One cell of the (n, p) grid per process. The whole grid in a single
+    # serial process cannot finish: fitting a gamlss with pb() smoothers costs
+    # ~n^1.71 per replicate (measured), so the large-n cells each exceed the
+    # cluster's wall on their own and the grid runs to thousands of hours.
+    # Restricting the grid here lets one SLURM array task own one cell, with
+    # its own resumable CSV, so the cells run in parallel instead of in
+    # sequence. Without these flags the behaviour is exactly as before.
+    parser.add_argument('-N', '--n', type=int, default=None,
+                        help='Run only this sample size instead of the whole n grid')
+    parser.add_argument('-P', '--p', type=int, default=None,
+                        help='Run only this dimension instead of the whole p grid')
     args = parser.parse_args()
 
     _scenario = args.scenario
@@ -204,6 +215,19 @@ if __name__ == '__main__':
     _n_sims = 300          # Monte Carlo replicates (paper: B = 300)
     _n_test = 5000         # Independent test set size (paper: Dtest = 5000)
     _n_list, _p_list = sim_config(_scenario)
+    # A requested value absent from the scenario's grid is a typo in the
+    # launcher, not a new cell: failing here beats silently producing a CSV
+    # nobody expects.
+    if args.n is not None:
+        if args.n not in _n_list:
+            parser.error('n=%d no esta en la rejilla del escenario %d: %s'
+                         % (args.n, _scenario, _n_list))
+        _n_list = [args.n]
+    if args.p is not None:
+        if args.p not in _p_list:
+            parser.error('p=%d no esta en la rejilla del escenario %d: %s'
+                         % (args.p, _scenario, _p_list))
+        _p_list = [args.p]
 
     _grida = None  # None -> k_grid() lo deriva como fracciones del fold correspondiente
     _gridv = None
@@ -216,8 +240,16 @@ if __name__ == '__main__':
     # alpha goes in the name, as in sim_lasso.py: the file is resumable, and
     # without it a run at a different alpha would silently append its rows to
     # those of the previous one.
+    # The cell goes in the name when the grid was restricted. Two cells
+    # writing to one file would interleave their rows, and resume_csv maps a
+    # row count to a position in the grid: it would resume the wrong cell.
+    _cell = ''
+    if args.n is not None:
+        _cell += '_n{}'.format(args.n)
+    if args.p is not None:
+        _cell += '_p{}'.format(args.p)
     _out_path = os.path.join(
-        _output_dir, 'cdf_scenario_{}_{}.csv'.format(_scenario, _alpha))
+        _output_dir, 'cdf_scenario_{}_{}{}.csv'.format(_scenario, _alpha, _cell))
     header = ['SCENARIO', 'SIM', 'N', 'P', 'MSE_ECDF1', 'MSE_ECDF2',
           'MSE_NCDF1', 'MSE_NCDF2',
           'MSE_GAMLSS', 'MSE_GAMLSS_LOG', 'MSE_GAMLSS_PB']
