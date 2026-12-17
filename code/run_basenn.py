@@ -247,6 +247,47 @@ HEADER = [
 ]
 
 
+def default_outfile(outdir, scenario, n, p, lo, hi):
+    """One file per cell, so array tasks never write to the same place."""
+    stem = "basenn_s%d" % scenario
+    if n:
+        stem += "_n%d" % n
+    if p:
+        stem += "_p%d" % p
+    stem += "_r%d-%d" % (lo, hi)
+    return os.path.join(outdir or ".", stem + ".csv")
+
+
+def rows_already_done(path):
+    """The ``(arm, scenario, n, p, rep)`` keys this file already holds.
+
+    The scenario belongs in the key even though an array task writes one cell
+    of one scenario per file: pooling several scenarios into a single ``--out``
+    is allowed, and without it the second scenario's cells collide with the
+    first's and are skipped in silence.
+
+    Resuming on the key rather than on a row count is what makes a task that
+    was killed mid-replicate safe to resubmit: the arms of one replicate are
+    written as three separate rows, so a count would either redo work or skip
+    an arm that never ran.  An unterminated final line is discarded, as it
+    belongs to a row that was being written when the job died.
+    """
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return set()
+    done = set()
+    with open(path, newline="") as fh:
+        text = fh.read()
+    if not text.endswith("\n"):
+        text = text[: text.rfind("\n") + 1]
+    for row in csv.DictReader(text.splitlines()):
+        try:
+            done.add((row["ARM"], int(row["SCENARIO"]), int(row["N"]),
+                      int(row["P"]), int(row["REP"])))
+        except (KeyError, TypeError, ValueError):
+            continue  # header repeated or a malformed line: ignore it
+    return done
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -259,6 +300,8 @@ def main():
                     help="comma-separated subset of: " + ", ".join(ARMS))
     ap.add_argument("-a", "--alpha", type=float, default=ALPHA)
     ap.add_argument("-o", "--out", default=None, help="CSV to append to")
+    ap.add_argument("--outdir", default=None,
+                    help="directory for the per-cell CSV when --out is absent")
     ap.add_argument("--list", action="store_true",
                     help="print the cells that would run and exit")
     args = ap.parse_args()
@@ -288,8 +331,14 @@ def main():
         ap.error("p=%d is not in the grid %s of scenario %d"
                  % (args.p, cfg["p"], args.scenario))
 
-    out = args.out or "basenn_scenario_%d.csv" % args.scenario
+    out = args.out or default_outfile(args.outdir, args.scenario, args.n, args.p,
+                                      args.rep_start, args.reps)
+    if args.outdir:
+        os.makedirs(args.outdir, exist_ok=True)
+    done = rows_already_done(out)
     fresh = not os.path.exists(out) or os.path.getsize(out) == 0
+    if done:
+        logger.info("resuming %s: %d rows already present", out, len(done))
     quantile = 1.0 - args.alpha
 
     with open(out, "a", newline="") as fh:
@@ -299,11 +348,15 @@ def main():
         for n in ns:
             for p in ps:
                 for rep in range(args.rep_start, args.reps):
+                    todo = [a for a in arms
+                            if (a, args.scenario, n, p, rep) not in done]
+                    if not todo:
+                        continue
                     seed = replicate_seed(args.scenario, n, p, rep, None)
                     # Identical data for every arm: the comparison is paired.
                     data_rng = np.random.default_rng(seed)
                     x, y = simulate(cfg, n, p, data_rng)
-                    for arm in arms:
+                    for arm in todo:
                         t0 = time.time()
                         try:
                             bag_a, fa, ka, pva, bag_v, fv, kv, pvv = fit_pipeline(

@@ -241,6 +241,50 @@ def test_selection_is_scored_without_the_fallback():
     assert list(tested_selection(pv, alpha, p)) == [3]
 
 
+def test_resume_key_separates_scenarios():
+    """Pooling two scenarios in one file must not make the second a no-op.
+
+    The resume key is what decides whether a row is redone.  Leaving the
+    scenario out of it silently skipped every cell of the second scenario
+    when a pilot wrote both to one file, so the key is pinned here.
+    """
+    import csv as _csv
+    import tempfile
+
+    from run_basenn import HEADER, rows_already_done
+
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "pooled.csv")
+        with open(path, "w", newline="") as fh:
+            w = _csv.writer(fh)
+            w.writerow(HEADER)
+            row = dict.fromkeys(HEADER, 0)
+            row.update(ARM="knn", SCENARIO=10, REP=0, N=5000, P=25)
+            w.writerow([row[c] for c in HEADER])
+        done = rows_already_done(path)
+
+    assert ("knn", 10, 5000, 25, 0) in done
+    # The same cell of a different scenario is NOT done.
+    assert ("knn", 12, 5000, 25, 0) not in done
+
+
+def test_resume_discards_an_unterminated_line():
+    import tempfile
+
+    from run_basenn import rows_already_done
+
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "cut.csv")
+        with open(path, "w") as fh:
+            fh.write("ARM,SCENARIO,REP,N,P\n")
+            fh.write("knn,10,0,5000,25\n")
+            fh.write("wnn,10,0,5000,2")  # killed mid-write
+        done = rows_already_done(path)
+
+    assert ("knn", 10, 5000, 25, 0) in done
+    assert len(done) == 1
+
+
 def test_arms_of_a_replicate_see_identical_data():
     """The comparison is paired; the arm must not enter the seed."""
     from run_basenn import SCENARIOS, replicate_seed, simulate
