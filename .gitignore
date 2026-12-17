@@ -57,3 +57,25 @@ data/
 
 # VS Code
 .vscode/
+# Salidas de simulacion escritas en la raiz del repositorio
+# Cada script deja su CSV donde se le lanza. Los datos buenos y completos
+# viven en sim/<regimen>/data/ y estan seguidos; lo que cae aqui son restos
+# de ejecuciones locales, normalmente incompletos. Los patrones van anclados
+# con "/" inicial para que no alcancen a los de sim/*/data/.
+/sim[0-9].csv
+/sim[0-9]_no.csv
+/med[0-9].csv
+/med[0-9]_no.csv
+/lar[0-9].csv
+/lar[0-9]_no.csv
+/cond[0-9][0-9].csv
+/cond[0-9][0-9]_no.csv
+/basenn_*.csv
+/cdf_*.csv
+
+# Copias de trabajo y resultados superados
+# _rerun es una instantanea vieja del pipeline con la rejilla recortada para
+# reejecutar celdas sueltas; su sim_utils.py es anterior al que arregla las
+# filas truncadas. resultados_v1 es la salida del algoritmo anterior.
+/code/_rerun/
+/sim/resultados_v1/
