@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH -c 4
-#SBATCH --mem=8gb
+#SBATCH --mem=16gb
 #SBATCH -J basenn
 
 # No #SBATCH --array here on purpose, for the reason that cost us a job in the
@@ -9,7 +9,7 @@
 # the whole array with every task computing the same cell into the same file.
 # Pass the range on the command line instead:
 #
-#     sbatch --qos=small --array=1-64 hpc/basenn_process.sh
+#     sbatch --qos=small --array=1-80 hpc/basenn_process.sh
 #
 # Print the task table first, on the login node:
 #
@@ -29,37 +29,51 @@
 #
 # Sizing, from measurements rather than guesses
 # ---------------------------------------------
-# A local sweep over the cheap cells fits
-#     t = 1.216e-7 * n^1.70 * p^0.18   seconds per arm per replicate,
-# which predicts 27 s at (n=50000, p=100) against 30 s measured there
-# directly, so it extrapolates. At B = 300 with three arms the worst cell is
-# therefore about 10 h, every other cell is cheaper, and no cell needs
-# sharding -- unlike Table 5, whose grid spanned a factor of 17000. One task
-# per (scenario, n, p) cell, 64 tasks, each well inside the 144 h wall of the
-# small QOS.
+# Fitted on ten measured cells, two of them the expensive ones run directly:
+#     t = 3.72e-8 * n^1.82 * p^0.21   seconds per arm per replicate.
+# The exponent in n is near 2 because the leave-one-out step holds a neighbour
+# matrix of n_fold by k_max, and both grow with n. An earlier fit on the cheap
+# cells alone gave n^1.70 and underestimated the largest cell by 58%, which is
+# why the two big cells were measured rather than extrapolated.
 #
-# Whole design: ~108 core-hours, about 3.6% of what Table 5 cost. With all 64
+# The model still runs about 12% low at the top, so the worst cell is taken
+# from its measurement and not from the fit: (scenario 10, n=100000, p=100)
+# took 139.1 s per arm per replicate, hence about 35 h for three arms at
+# B = 300. That is a fourfold margin on the 144 h wall of the small QOS, so no
+# cell needs sharding -- unlike Table 5, whose grid spanned a factor of 17000
+# against this one's 500. One task per (scenario, n, p) cell, 80 tasks.
+#
+# Whole design: ~490 core-hours, about half what Table 5 cost. With all 80
 # tasks resident it finishes in roughly the time of its longest task.
+#
+# The n grid runs to 100000 so that it matches the published mean and variance
+# tables exactly. Stopping at 50000 would have cost 129 core-hours instead,
+# but Reviewer 1 already objected that the paper's tables disagreed with each
+# other on how much was run, and a comparison table on a shorter grid than the
+# tables it is compared against invites the same objection again.
 #
 # B = 300, not the 100 a pilot would need. Reviewer 1 complained that the
 # replication counts in the paper did not match the scripts or the data, so a
 # new table at a different B would re-open exactly that point. 300 matches
-# every other table in the paper and costs 108 core-hours instead of 36.
+# every other table in the paper and costs 490 core-hours instead of 163.
 #
-# -c 4 and --mem=8gb
+# -c 4 and --mem=16gb
 # ------------------
-# FAISS parallelises the neighbour search: the expensive cell measured 193.9 s
-# of CPU against 113.8 s of wall, so there is real work for more than one
+# FAISS parallelises the neighbour search: the largest cell measured 763.5 s
+# of CPU against 418.3 s of wall, so there is real work for more than one
 # thread but not for many. The small QOS caps a job at cpu=6 and a user at
-# cpu=400 in total, so -c 4 both fits the queue and leaves all 64 tasks
-# resident at once (64 x 4 = 256). Threads are pinned to 4 below so the job
+# cpu=400 in total, so -c 4 both fits the queue and leaves all 80 tasks
+# resident at once (80 x 4 = 320). Threads are pinned to 4 below so the job
 # uses what it reserved and no more; left unpinned, FAISS spawns a thread per
 # core of the host and the cgroup throttles it, which makes the job slower and
 # the timings incomparable between nodes.
 #
-# 8gb against a measured MaxRSS of 3.4 GB at (50000, 100), the largest cell.
-# Reserving more would restrict the job to the fat nodes for nothing, which is
-# what kept the earlier runs down to a handful of concurrent tasks.
+# 16gb against a measured MaxRSS of 9.25 GB at (100000, 100), the largest
+# cell; (50000, 100) used 3.4 GB. Memory is dominated by the leave-one-out
+# neighbour matrix and so grows roughly with n^2, which is why the 8gb that
+# suited a grid stopping at 50000 had to go up when n=100000 was added.
+# Reserving much more would restrict the job to the fat nodes for nothing,
+# which is what kept the earlier runs down to a handful of concurrent tasks.
 #
 # Resumable. run_basenn.py records which (arm, n, p, replicate) rows a file
 # already holds and skips them, discarding an unterminated final line, so a
@@ -82,7 +96,7 @@ P_3=(3 10 20 25)
 P_6=(5 10 20 50)
 P_10=(10 25 50 100)
 P_12=(10 25 50 100)
-N_LIST=(5000 10000 20000 50000)
+N_LIST=(5000 10000 20000 50000 100000)
 
 # Flat task table, built identically on every task so an index means the same
 # thing everywhere. Order: scenario, then n, then p.

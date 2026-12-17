@@ -101,7 +101,7 @@ SCENARIOS = {
     },
 }
 
-N_LIST = [5000, 10000, 20000, 50000]
+N_LIST = [5000, 10000, 20000, 50000, 100000]
 
 
 def replicate_seed(scenario, n, p, rep, arm):
